@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val keystoreProps = Properties().apply {
@@ -17,8 +18,8 @@ android {
         applicationId = "io.github.wumisc.hotwinter"
         minSdk = 26
         targetSdk = 37
-        versionCode = 27
-        versionName = "1.7.2-cloud"
+        versionCode = 28
+        versionName = "1.7.3-cloud"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("String", "CLOUD_BASE_URL", "\"https://hotwinter-cloud.pages.dev\"")
     }
@@ -58,6 +59,7 @@ android {
 
     buildFeatures {
         buildConfig = true
+        compose = true
     }
 
     lint {
@@ -85,6 +87,12 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("com.github.wumisc:liquid-glass-navbar:1.1.3")
 
 
     testImplementation("junit:junit:4.13.2")

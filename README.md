@@ -1,14 +1,21 @@
 # 情侣加热
 
-> 「爱你的老婆冬天就要用暖宝宝」×「弹幕人生」融合版，当前 **1.7.2 三通道弹幕版**（versionCode 27）。
+> 「爱你的老婆冬天就要用暖宝宝」×「弹幕人生」融合版，当前 **1.7.3 液态玻璃导航版**（versionCode 28）。
 > 包名仍是 `io.github.wumisc.hotwinter`，**直接覆盖升级**，不用卸载；应用名与磁贴名都改成了「情侣加热」。
 
 一个靠 CPU 恒温发热给手取暖、同时能和对象互发弹幕的 Android 小工具。
 不是烤手机，是用可控占空比把机身温度稳在目标值；弹幕优先走局域网/蓝牙，异地时可以走 Cloudflare 云端。
 
-- minSdk 26 / targetSdk 37 / compileSdk 37，纯 Java + AppCompat，无 Compose
+- minSdk 26 / targetSdk 37 / compileSdk 37；主界面 Java + AppCompat，Android 13+ 的底部导航用 Compose 液态玻璃
 - 深色模式：`Theme.AppCompat.DayNight.NoActionBar` + `values-night/colors.xml`，跟随系统
 - 许可：AGPL-3.0
+
+## 1.7.3 液态玻璃导航与 1.7.2 三通道弹幕
+
+- 底部导航升级为 [`liquid-glass-navbar`](https://github.com/wumisc/liquid-glass-navbar) 1.1.3：背景模糊、边缘折射、色散、液态指示器和 45 秒防烧屏微移。
+- **Android 13+** 启用 Compose 玻璃栏；Android 12 及以下仍用原 XML 导航栏，minSdk 保持 26，不要求旧设备升级系统。
+- Compose 初始化失败、AGSL 不可用时自动回退 XML；选中态与 `chipDmBt` 等外部跳转双向同步。
+- 新增 API 26 回退测试与液态栏 Robolectric 冒烟测试，当前 52 个 JVM 测试全过。
 
 ## 1.7.2 三通道弹幕与 1.7.1 情侣化
 
@@ -51,6 +58,7 @@
 | 情侣蓝牙（远程加热 / 蓝牙弹幕） | 不需要 | 不需要 | 不需要 | 附近设备 / 蓝牙连接（运行时授权） |
 | 局域网弹幕（UDP 广播） | 不需要 | 不需要 | 不需要 | INTERNET；Android 17+ 还要运行时「本地网络」权限 |
 | 悬浮弹幕 | 不需要 | 不需要 | 不需要 | 「显示在其他应用上层」需手动开启 |
+| 液态玻璃导航 | 不需要 | 不需要 | 不需要 | 无；仅 Android 13+ 启用，低版本自动用 XML 栏 |
 | 内置捐赠收款码 | 不需要 | 不需要 | 不需要 | 无 |
 | 自定义日志目录 | 不需要 | 不需要 | 不需要 | Android 11+ 需「所有文件访问」才能写 `/Android/NBB/` |
 

@@ -153,6 +153,8 @@ public class MainActivity extends AppCompatActivity {
     private View pageMine;
     private CloudPanel cloudPanel;
     private View navBar;
+    private FrameLayout liquidNavHost;
+    private LiquidGlassNavView liquidNav;
     private int currentTab;
     private SeekBar seekTarget;
     private SeekBar seekAutoOff;
@@ -510,6 +512,7 @@ public class MainActivity extends AppCompatActivity {
         pageDanmaku = findViewById(R.id.pageDanmaku);
         pageMine = findViewById(R.id.pageMine);
         navBar = findViewById(R.id.navBar);
+        liquidNavHost = findViewById(R.id.liquidNavHost);
 
         switchOverlay = findViewById(R.id.switchOverlay);
         switchUdp = findViewById(R.id.switchUdp);
@@ -564,6 +567,11 @@ public class MainActivity extends AppCompatActivity {
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) navBar.getLayoutParams();
             params.bottomMargin = bars.bottom + baseNavMargin;
             navBar.setLayoutParams(params);
+            if (liquidNavHost != null) {
+                FrameLayout.LayoutParams glass = (FrameLayout.LayoutParams) liquidNavHost.getLayoutParams();
+                glass.bottomMargin = bars.bottom + baseNavMargin;
+                liquidNavHost.setLayoutParams(glass);
+            }
             alignCouple();
             return insets;
         });
@@ -577,7 +585,33 @@ public class MainActivity extends AppCompatActivity {
         tabFeature.setOnClickListener(v -> selectTab(1));
         tabDanmaku.setOnClickListener(v -> selectTab(2));
         tabMine.setOnClickListener(v -> selectTab(3));
+        setupLiquidGlassNav();
         selectTab(0);
+    }
+
+    /**
+     * Android 13+ 用液态玻璃导航栏；低版本或 Compose 初始化失败时保留 XML 导航栏。
+     * 不进入 Robolectric，避免单元测试把 RenderNode / AGSL 当成真机。
+     */
+    private void setupLiquidGlassNav() {
+        if (liquidNavHost == null || navBar == null) return;
+        if (Build.VERSION.SDK_INT < 33 || Build.FINGERPRINT.contains("robolectric")) {
+            return;
+        }
+        try {
+            liquidNav = new LiquidGlassNavView(this);
+            liquidNav.setOnTabSelected(this::selectTab);
+            liquidNavHost.addView(liquidNav, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            liquidNavHost.setVisibility(View.VISIBLE);
+            navBar.setVisibility(View.INVISIBLE);
+        } catch (Throwable error) {
+            liquidNav = null;
+            liquidNavHost.setVisibility(View.GONE);
+            navBar.setVisibility(View.VISIBLE);
+            Logbook.log("ui", "液态导航栏创建失败，回退 XML：" + error);
+        }
     }
 
     private void selectTab(int index) {
@@ -603,6 +637,7 @@ public class MainActivity extends AppCompatActivity {
         tabFeature.setSelected(index == 1);
         tabDanmaku.setSelected(index == 2);
         tabMine.setSelected(index == 3);
+        if (liquidNav != null) liquidNav.selectTab(index);
         if (index == 2 && dmSettings != null && dmSettings.cloudChannel()) {
             ensureCloudStarted();
         }

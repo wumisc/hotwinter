@@ -47,7 +47,11 @@ public class HeatingService extends Service {
     private static final int NOTIF_ID = 1001;
     private static final int REQ_STOP = 11;
     private static final int REQ_OPEN = 12;
+    private static final int REQ_RELEASE = 13;
     private static final long TICK_MS = 2500L;
+    /** 文案变了至少隔 4 秒才 notify，文案不变 20 秒兜底刷新一次。 */
+    private static final long NOTIF_QUICK_MS = 4_000L;
+    private static final long NOTIF_SLOW_MS = 20_000L;
 
     private ThermalMonitor monitor;
     private PowerManager.WakeLock wakeLock;
@@ -65,6 +69,14 @@ public class HeatingService extends Service {
     private SocProfile soc;
     private int cores;
     private int lowRiseTicks;
+
+    /** 当前 wakeLock 覆盖到什么时候；中途改长时长时按需续租。 */
+    private long wakeCoveredUntil;
+
+    /** 通知节流状态，避免每 2.5 秒无意义地 notify 一次。 */
+    private String notifKey = "";
+    private long notifAt;
+    private long lastTileAt;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -177,14 +189,21 @@ public class HeatingService extends Service {
         lowRiseTicks = 0;
 
         if (wakeLock != null && !wakeLock.isHeld()) {
-            // 兜底超时：即使异常路径漏掉 stopSelf，最多一小时后系统自动释放
-            wakeLock.acquire(60L * 60L * 1000L);
+            // 超时按实际设定时长 + 5 分钟申请，异常路径漏停也不会白守一小时
+            long minutes = Math.max(1L, store.autoOffMinutes() + 5L);
+            wakeLock.acquire(minutes * 60_000L);
+            wakeCoveredUntil = System.currentTimeMillis() + minutes * 60_000L;
         }
         monitor.start();
         HeatEngine.start(plannedThreads(store.preset()));
         HeatEngine.setDuty(lastDuty);
 
+        notifKey = "";
+        notifAt = 0L;
+        lastTileAt = 0L;
         startForegroundCompat(buildNotification(store, monitor.sample().batteryTempC, lastDuty, 0L));
+        notifKey = notificationKey(store, monitor.sample().batteryTempC, lastDuty);
+        notifAt = System.currentTimeMillis();
 
         publish(store, monitor.sample(), lastDuty, "正在升温");
 
@@ -193,7 +212,7 @@ public class HeatingService extends Service {
         loopHandler = new Handler(loopThread.getLooper());
         loopHandler.postDelayed(tick, TICK_MS);
 
-        HeatTileService.refresh(this);
+        HeatTileService.refreshNow(this);
         Logbook.log("heat", "开始加热 · " + store.preset().label
                 + " · 线程 " + HeatEngine.threadCount()
                 + " · 目标 " + Math.round(store.targetC()) + "°C");
@@ -203,6 +222,7 @@ public class HeatingService extends Service {
         SettingsStore store = SettingsStore.get(this);
         HeatSample sample = monitor.sample();
         long elapsed = System.currentTimeMillis() - startedAt;
+        ensureWakeLock(store);
 
         if (elapsed >= store.autoOffMinutes() * 60_000L) {
             stopHeating("已到达设定时长 " + store.autoOffMinutes() + " 分钟");
@@ -225,7 +245,7 @@ public class HeatingService extends Service {
         // 档位可能中途被改，线程池按 SoC 方案重建；重建后必须重新写入占空比
         Preset preset = store.preset();
         float cap = soc != null ? soc.dutyCap(preset) : preset.dutyCap;
-        float duty = Math.min(output.duty, cap);
+        float duty = sanitizeDuty(Math.min(output.duty, cap));
         HeatEngine.start(plannedThreads(preset));
         HeatEngine.setDuty(duty);
         lastDuty = duty;
@@ -243,6 +263,31 @@ public class HeatingService extends Service {
 
         publish(store, sample, duty, note);
         updateNotification(store, sample.batteryTempC, duty, elapsed);
+    }
+
+    /**
+     * 中途把「自动停止」调长时，wakeLock 的超时也要跟着续；
+     * 快到期的前 30 秒续租一次，避免发热被系统悄悄掐掉。
+     */
+    private void ensureWakeLock(SettingsStore store) {
+        if (wakeLock == null) return;
+        long now = System.currentTimeMillis();
+        if (now < wakeCoveredUntil - 30_000L) return;
+        long needUntil = startedAt + store.autoOffMinutes() * 60_000L + 60_000L;
+        long cover = Math.max(60_000L, needUntil - now);
+        try {
+            if (wakeLock.isHeld()) wakeLock.release();
+            wakeLock.acquire(cover);
+            wakeCoveredUntil = now + cover;
+        } catch (RuntimeException ignored) {
+            // 个别 ROM 拒绝续租时保持原租约
+        }
+    }
+
+    /** 占空比兜底：NaN / Infinity / 越界一律压回 0..1，避免把线程池写成死循环或空转。 */
+    static float sanitizeDuty(float duty) {
+        if (!Float.isFinite(duty)) return 0f;
+        return Math.max(0f, Math.min(1f, duty));
     }
 
     private void publish(SettingsStore store, HeatSample sample, float duty, String note) {
@@ -279,7 +324,7 @@ public class HeatingService extends Service {
                 store.targetC(),
                 reason
         ));
-        HeatTileService.refresh(this);
+        HeatTileService.refreshNow(this);
         shutdown();
 
         // 关了「通知保后台」才真正退出；开着就退回待机前台通知
@@ -323,6 +368,7 @@ public class HeatingService extends Service {
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }
+        wakeCoveredUntil = 0L;
     }
 
     // --- 通知 ---
@@ -336,7 +382,18 @@ public class HeatingService extends Service {
         channel.setDescription(getString(R.string.channel_desc));
         channel.setShowBadge(false);
         channel.enableVibration(false);
+        channel.enableLights(false);
+        channel.setSound(null, null);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         notificationManager.createNotificationChannel(channel);
+    }
+
+    /** 通知内容指纹：温度和占空比都取整，避免 0.1°C 抖动触发重发。 */
+    private String notificationKey(SettingsStore store, float tempC, float duty) {
+        return store.preset().label
+                + "|" + Math.round(store.targetC())
+                + "|" + Math.round(tempC)
+                + "|" + Math.round(duty * 100);
     }
 
     private Notification buildNotification(SettingsStore store, float tempC, float duty, long elapsedMs) {
@@ -352,7 +409,7 @@ public class HeatingService extends Service {
                 + " · 目标 " + Math.round(store.targetC()) + "°C"
                 + " · 实际 " + Math.round(tempC) + "°C";
         String detail = "负载 " + Math.round(duty * 100) + "%"
-                + " · 已运行 " + formatDuration(elapsedMs);
+                + " · 已运行 " + formatMinutes(elapsedMs);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_tile_heat)
@@ -364,6 +421,9 @@ public class HeatingService extends Service {
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
+                .setLocalOnly(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .addAction(0, getString(R.string.notif_stop), stopPending)
                 .build();
@@ -373,6 +433,10 @@ public class HeatingService extends Service {
     private Notification buildIdleNotification() {
         PendingIntent openPending = PendingIntent.getActivity(
                 this, REQ_OPEN, new Intent(this, MainActivity.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent releasePending = PendingIntent.getService(
+                this, REQ_RELEASE,
+                new Intent(this, HeatingService.class).setAction(ACTION_RELEASE),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_tile_heat)
@@ -384,16 +448,35 @@ public class HeatingService extends Service {
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
+                .setLocalOnly(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .addAction(0, getString(R.string.notif_release), releasePending)
                 .build();
     }
 
     private void updateNotification(SettingsStore store, float tempC, float duty, long elapsedMs) {
         try {
+            String key = notificationKey(store, tempC, duty);
+            long now = System.currentTimeMillis();
+            if (!NotificationThrottle.shouldPost(notifKey, key, notifAt, now,
+                    NOTIF_QUICK_MS, NOTIF_SLOW_MS)) {
+                return;
+            }
             notificationManager.notify(NOTIF_ID, buildNotification(store, tempC, duty, elapsedMs));
+            notifKey = key;
+            notifAt = now;
         } catch (RuntimeException ignored) {
             // 通知被系统限制时不影响发热
         }
+    }
+
+    /** 通知里只到分钟，避免秒数每跳都变。 */
+    private String formatMinutes(long ms) {
+        long minutes = Math.max(0L, ms / 60_000L);
+        if (minutes < 1L) return "不到 1 分钟";
+        return minutes + " 分钟";
     }
 
     private void startForegroundCompat(Notification notification) {
@@ -402,13 +485,6 @@ public class HeatingService extends Service {
         } else {
             startForeground(NOTIF_ID, notification);
         }
-    }
-
-    private String formatDuration(long ms) {
-        long totalSec = Math.max(0L, ms / 1000L);
-        long min = totalSec / 60;
-        long sec = totalSec % 60;
-        return String.format(java.util.Locale.CHINA, "%02d:%02d", min, sec);
     }
 
     public static void start(Context context) {

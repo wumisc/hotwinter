@@ -95,7 +95,13 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_LOCAL_NETWORK = 106;
     private static final int REQ_QR_CAMERA = 107;
     private static final int REQ_CAMERA = 108;
-    private static final long TICK_MS = 500L;
+    /** 发热时 500ms 刷一次，待机时 1s 一次，静态画面没必要跑 2Hz。 */
+    private static final long TICK_RUN_MS = 500L;
+    private static final long TICK_IDLE_MS = 1000L;
+    /** 待机温度采样从每 1 秒降到每 5 秒，少一次 registerReceiver(null)。 */
+    private static final int IDLE_SAMPLE_TICKS = 5;
+    /** 界面连续刷新失败后，隔 5 秒再试一次，而不是彻底停表。 */
+    private static final long RECOVER_MS = 5000L;
 
     private SettingsStore store;
     private HeroTempView heroTemp;
@@ -237,15 +243,35 @@ public class MainActivity extends AppCompatActivity {
             } catch (Throwable error) {
                 renderFailures++;
                 Logbook.log("app", "刷新界面失败：" + android.util.Log.getStackTraceString(error));
-                // 单次异常继续刷新；连续失败就停下来，别把主线程拖成 ANR。
+                // 单次异常继续刷新；连续失败就先停下来，别把主线程拖成 ANR，
+                // 5 秒后单次重试，权限弹窗、系统负载抖动过去后能自己恢复。
                 if (renderFailures >= 5) {
                     ticking = false;
                     ui.removeCallbacks(this);
+                    scheduleRecover();
+                    Logbook.log("app", "界面刷新连续失败，5 秒后重试");
                     return;
                 }
             }
-            if (ticking) ui.postDelayed(this, TICK_MS);
+            if (ticking) {
+                ui.postDelayed(this, HeatRuntime.isActive() ? TICK_RUN_MS : TICK_IDLE_MS);
+            }
         }
+    };
+
+    /** 延迟一次重试，避免权限弹窗、系统卡顿把界面永久停表。 */
+    private void scheduleRecover() {
+        ui.removeCallbacks(recoverTicker);
+        ui.postDelayed(recoverTicker, RECOVER_MS);
+    }
+
+    /** 连续异常时停掉快表，5 秒后单次重试；恢复了就重新开始刷新。 */
+    private final Runnable recoverTicker = () -> {
+        if (!resumed || fatalShown || !uiReady || ticking) return;
+        renderFailures = 0;
+        ticking = true;
+        ui.removeCallbacks(ticker);
+        ui.post(ticker);
     };
 
     private final CoupleLink.Listener coupleListener = (text, connected) -> {
@@ -378,6 +404,7 @@ public class MainActivity extends AppCompatActivity {
         cancelAutoAccept(false);
         ticking = false;
         ui.removeCallbacks(ticker);
+        ui.removeCallbacks(recoverTicker);
         CoupleLink.removeListener(coupleListener);
         DmBus.removeListener(dmListener);
         if (cloudSync != null) cloudSync.removeListener(cloudListener);
@@ -394,6 +421,7 @@ public class MainActivity extends AppCompatActivity {
         ticking = false;
         uiReady = false;
         ui.removeCallbacks(ticker);
+        ui.removeCallbacks(recoverTicker);
         ui.removeCallbacksAndMessages(null);
         cancelAutoAccept(true);
         if (channel != null) {
@@ -1722,9 +1750,11 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         HeatStatus status = HeatRuntime.get();
-        if (!status.running && ++idleTick >= 2) {
+        if (!status.running && ++idleTick >= IDLE_SAMPLE_TICKS) {
             idleTick = 0;
             idleSample = ThermalMonitor.read(this);
+        } else if (status.running) {
+            idleTick = 0;
         }
 
         float temp = status.batteryTempC > 0f ? status.batteryTempC : idleSample.batteryTempC;

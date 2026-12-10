@@ -9,6 +9,7 @@
     <string name="notif_idle_text">待机中 · 点一下开始暖手</string>
     <string name="notif_idle_sub">通知保后台</string>
     <string name="notif_stop">停止加热</string>
+    <string name="notif_release">关闭保后台</string>
 
     <string name="couple_channel_name">情侣蓝牙</string>
     <string name="couple_channel_desc">显示蓝牙连接与远程加热状态</string>

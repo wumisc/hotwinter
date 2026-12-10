@@ -49,7 +49,22 @@ public class HeatTileService extends TileService {
         tile.updateTile();
     }
 
+    private static final long REFRESH_GAP_MS = 6_000L;
+    private static volatile long lastRefreshAt;
+
+    /**
+     * 节流刷新：控制循环 2.5 秒一跳，磁贴状态其实十几秒才变一次，
+     * 6 秒内重复调用直接跳过，避免每跳都跨进程 requestListeningState。
+     */
     public static void refresh(Context context) {
+        long now = System.currentTimeMillis();
+        if (now - lastRefreshAt < REFRESH_GAP_MS) return;
+        refreshNow(context);
+    }
+
+    /** 开始/停止加热这类状态变化，立即刷新。 */
+    public static void refreshNow(Context context) {
+        lastRefreshAt = System.currentTimeMillis();
         try {
             TileService.requestListeningState(
                     context,

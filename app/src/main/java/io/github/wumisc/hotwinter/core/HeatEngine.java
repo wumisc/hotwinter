@@ -68,6 +68,10 @@ public final class HeatEngine {
 
     /** 由温控循环每次心跳写入，工作线程只读取。 */
     public static void setDuty(float value) {
+        if (!Float.isFinite(value)) {
+            duty = 0f;
+            return;
+        }
         duty = Math.max(0f, Math.min(1f, value));
     }
 
@@ -97,39 +101,49 @@ public final class HeatEngine {
         double x = 1.2345;
 
         while (ACTIVE.get() && !Thread.currentThread().isInterrupted()) {
-            float currentDuty = duty;
-            long busyNs = (long) (SLICE_NS * currentDuty);
+            try {
+                float currentDuty = duty;
+                long busyNs = (long) (SLICE_NS * currentDuty);
 
-            if (busyNs > 0) {
-                long deadline = System.nanoTime() + busyNs;
-                do {
-                    for (int round = 0; round < BATCHES_PER_CHECK; round++) {
-                        for (int i = 0; i < BATCH; i++) {
-                            double v = buffer[i];
-                            double w = mirror[i];
-                            v = v * 1.0000003 + 0.17 + w;
-                            w = w * 0.9999997 + 0.11 + v;
-                            if (v > 1.0e6) v -= 1.0e6;
-                            if (w > 1.0e6) w -= 1.0e6;
-                            buffer[i] = v;
-                            mirror[i] = w;
+                if (busyNs > 0) {
+                    long deadline = System.nanoTime() + busyNs;
+                    do {
+                        for (int round = 0; round < BATCHES_PER_CHECK; round++) {
+                            for (int i = 0; i < BATCH; i++) {
+                                double v = buffer[i];
+                                double w = mirror[i];
+                                v = v * 1.0000003 + 0.17 + w;
+                                w = w * 0.9999997 + 0.11 + v;
+                                if (v > 1.0e6) v -= 1.0e6;
+                                if (w > 1.0e6) w -= 1.0e6;
+                                buffer[i] = v;
+                                mirror[i] = w;
+                            }
+                            x = buffer[(int) (x * 7.0) & (BATCH - 1)];
                         }
-                        x = buffer[(int) (x * 7.0) & (BATCH - 1)];
-                    }
-                } while (System.nanoTime() < deadline);
-                sink = x + buffer[BATCH - 1];
-            }
+                    } while (System.nanoTime() < deadline);
+                    sink = x + buffer[BATCH - 1];
+                }
 
-            long restNs = SLICE_NS - busyNs;
-            if (restNs > 0) {
-                if (restNs >= 1_000_000L) {
-                    try {
-                        Thread.sleep(restNs / 1_000_000L);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
+                long restNs = SLICE_NS - busyNs;
+                if (restNs > 0) {
+                    if (restNs >= 1_000_000L) {
+                        try {
+                            Thread.sleep(restNs / 1_000_000L);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    } else {
+                        LockSupport.parkNanos(restNs);
                     }
-                } else {
-                    LockSupport.parkNanos(restNs);
+                }
+            } catch (Throwable error) {
+                // 单个工作线程出意外不能带走整个线程池：缓一拍再继续，
+                // 中断状态保留给外层 while 判断，避免把发热悄悄退化成半负载。
+                try {
+                    Thread.sleep(20L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
                 }
             }
         }

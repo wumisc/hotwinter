@@ -30,14 +30,14 @@ public final class Logbook {
 
     private static final LogQueue QUEUE = new LogQueue(QUEUE_CAPACITY);
     private static final Object WRITER_LOCK = new Object();
-    /** 仅写盘线程使用，因此不用再加锁。 */
+    /** SimpleDateFormat 非线程安全：写盘线程与 flushNow 共用，格式化必须串行。 */
     private static final SimpleDateFormat TIME =
             new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.CHINA);
 
     private static volatile boolean enabled;
     private static File file;
     private static Thread writer;
-    private static long reportedDropped;
+    private static volatile long reportedDropped;
 
     private Logbook() {
     }
@@ -132,10 +132,12 @@ public final class Logbook {
             return;
         }
         StringBuilder builder = new StringBuilder(entries.size() * 72);
-        for (LogQueue.Entry entry : entries) {
-            builder.append(TIME.format(new Date(entry.at)))
-                    .append(" [").append(entry.tag).append("] ")
-                    .append(entry.text).append('\n');
+        synchronized (TIME) {
+            for (LogQueue.Entry entry : entries) {
+                builder.append(TIME.format(new Date(entry.at)))
+                        .append(" [").append(entry.tag).append("] ")
+                        .append(entry.text).append('\n');
+            }
         }
         long dropped = QUEUE.dropped();
         if (dropped > reportedDropped) {

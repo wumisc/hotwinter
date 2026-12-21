@@ -41,6 +41,7 @@ public final class VolcanoSceneView extends View {
     private final float[] smokeA = new float[SMOKE];
 
     private Bitmap mountain;
+    private volatile boolean loading;
     private float intensity = 0.7f;
 
     public VolcanoSceneView(Context context) {
@@ -63,7 +64,6 @@ public final class VolcanoSceneView extends View {
             smokeR[i] = 0.16f + random.nextFloat() * 0.11f;
             smokeA[i] = 0.22f + random.nextFloat() * 0.20f;
         }
-        mountain = decodeMountain();
     }
 
     public void setIntensity(float value) {
@@ -71,12 +71,6 @@ public final class VolcanoSceneView extends View {
         if (Math.abs(next - intensity) < 0.04f) return;
         intensity = next;
         invalidate();
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (mountain == null) mountain = decodeMountain();
     }
 
     @Override
@@ -88,12 +82,44 @@ public final class VolcanoSceneView extends View {
         super.onDetachedFromWindow();
     }
 
+    /**
+     * 实景照片放到后台线程首次绘制时再解码：启动时不再在主线程解码两张 1200x800 大图，
+     * 火山图在真正切到加热前（视图 INVISIBLE）也不会被解码，省启动时间和待机内存。
+     */
+    private void ensureMountainAsync() {
+        if (mountain != null || loading) return;
+        loading = true;
+        final android.content.res.Resources res = getResources();
+        Thread loader = new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            Bitmap decoded = null;
+            try {
+                decoded = BitmapFactory.decodeResource(res, R.drawable.scene_volcano);
+            } catch (Throwable ignored) {
+                // 解码失败就只画氛围层
+            }
+            final Bitmap result = decoded;
+            post(() -> {
+                loading = false;
+                if (!isAttachedToWindow()) {
+                    if (result != null) result.recycle();
+                    return;
+                }
+                mountain = result;
+                invalidate();
+            });
+        }, "hotwinter-scene-decode");
+        loader.setDaemon(true);
+        loader.start();
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
+        ensureMountainAsync();
         drawSky(canvas, w, h);
         drawAsh(canvas, w, h);
         drawCraterHalo(canvas, w, h);
@@ -101,10 +127,6 @@ public final class VolcanoSceneView extends View {
         drawSmoke(canvas, w, h);
         drawEmbers(canvas, w, h);
         drawGroundGlow(canvas, w, h);
-    }
-
-    private Bitmap decodeMountain() {
-        return BitmapFactory.decodeResource(getResources(), R.drawable.scene_volcano);
     }
 
     private void drawSky(Canvas canvas, int w, int h) {

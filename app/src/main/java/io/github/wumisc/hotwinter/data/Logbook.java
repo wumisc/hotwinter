@@ -30,6 +30,8 @@ public final class Logbook {
 
     private static final LogQueue QUEUE = new LogQueue(QUEUE_CAPACITY);
     private static final Object WRITER_LOCK = new Object();
+    /** 写盘线程的批量写入与 flushNow 可能并发，文件追加/滚动必须串行，避免两段日志互相覆盖。 */
+    private static final Object WRITE_LOCK = new Object();
     /** SimpleDateFormat 非线程安全：写盘线程与 flushNow 共用，格式化必须串行。 */
     private static final SimpleDateFormat TIME =
             new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.CHINA);
@@ -126,32 +128,34 @@ public final class Logbook {
 
     private static void append(List<LogQueue.Entry> entries) {
         if (entries.isEmpty() || file == null) return;
-        File dir = file.getParentFile();
-        if (dir != null && !dir.exists()) {
-            // 没有目录说明还没拿到存储权限，直接放弃这一批
-            return;
-        }
-        StringBuilder builder = new StringBuilder(entries.size() * 72);
-        synchronized (TIME) {
-            for (LogQueue.Entry entry : entries) {
-                builder.append(TIME.format(new Date(entry.at)))
-                        .append(" [").append(entry.tag).append("] ")
-                        .append(entry.text).append('\n');
+        synchronized (WRITE_LOCK) {
+            File dir = file.getParentFile();
+            if (dir != null && !dir.exists()) {
+                // 没有目录说明还没拿到存储权限，直接放弃这一批
+                return;
             }
-        }
-        long dropped = QUEUE.dropped();
-        if (dropped > reportedDropped) {
-            builder.append("-- 日志队列溢出，已丢弃 ")
-                    .append(dropped - reportedDropped).append(" 条 --\n");
-            reportedDropped = dropped;
-        }
-        try {
-            rotateIfNeeded();
-            try (FileWriter out = new FileWriter(file, true)) {
-                out.write(builder.toString());
+            StringBuilder builder = new StringBuilder(entries.size() * 72);
+            synchronized (TIME) {
+                for (LogQueue.Entry entry : entries) {
+                    builder.append(TIME.format(new Date(entry.at)))
+                            .append(" [").append(entry.tag).append("] ")
+                            .append(entry.text).append('\n');
+                }
             }
-        } catch (Throwable ignored) {
-            // 日志失败绝不能影响发热主流程
+            long dropped = QUEUE.dropped();
+            if (dropped > reportedDropped) {
+                builder.append("-- 日志队列溢出，已丢弃 ")
+                        .append(dropped - reportedDropped).append(" 条 --\n");
+                reportedDropped = dropped;
+            }
+            try {
+                rotateIfNeeded();
+                try (FileWriter out = new FileWriter(file, true)) {
+                    out.write(builder.toString());
+                }
+            } catch (Throwable ignored) {
+                // 日志失败绝不能影响发热主流程
+            }
         }
     }
 

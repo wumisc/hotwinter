@@ -207,6 +207,8 @@ public class MainActivity extends AppCompatActivity {
     private long prevCpuMs = -1;
     private long prevCpuAt;
     private float measuredPct = -1f;
+    private int coreCount;
+    private int lastBtnRes;
     private Runnable pendingBluetoothAction;
 
     private LocalChannel channel;
@@ -1770,7 +1772,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (currentTab == 0 && scenery != null && couple != null) {
             heroTemp.setTemperature(temp, status.running);
-            tvHeroStatus.setText(heroStatus);
+            setTextIfChanged(tvHeroStatus, heroStatus);
             if (lastWarmState != status.running) {
                 lastWarmState = status.running;
                 scenery.setWarm(status.running, true);
@@ -1779,27 +1781,31 @@ public class MainActivity extends AppCompatActivity {
             couple.setWarm(status.running, status.running ? status.duty : 0f);
         }
 
-        btnMain.setText(status.running ? R.string.stop : R.string.start);
-        btnMain.setTextColor(ContextCompat.getColor(this, R.color.on_accent));
+        int btnRes = status.running ? R.string.stop : R.string.start;
+        if (lastBtnRes != btnRes) {
+            lastBtnRes = btnRes;
+            btnMain.setText(btnRes);
+            btnMain.setTextColor(ContextCompat.getColor(this, R.color.on_accent));
+        }
 
         if (status.running) {
-            tvSubtitle.setText(String.format(Locale.CHINA, "火山模式 · 目标 %d°C · %d 线程 · 已运行 %s",
+            setTextIfChanged(tvSubtitle, String.format(Locale.CHINA, "火山模式 · 目标 %d°C · %d 线程 · 已运行 %s",
                     Math.round(store.targetC()), status.threadCount, formatDuration(elapsed)));
         } else {
-            tvSubtitle.setText("雪山模式 · 静静待机，点下面开始发热");
+            setTextIfChanged(tvSubtitle, "雪山模式 · 静静待机，点下面开始发热");
         }
 
         if (status.running) {
             updateMeasuredLoad();
-            tvLoad.setText(measuredPct < 0f ? "测量中"
+            setTextIfChanged(tvLoad, measuredPct < 0f ? "测量中"
                     : String.format(Locale.CHINA, "%.1f %%", measuredPct));
         } else {
             prevCpuMs = -1;
             measuredPct = -1f;
-            tvLoad.setText("—");
+            setTextIfChanged(tvLoad, "—");
         }
-        tvThreads.setText(status.running ? status.threadCount + " 个" : "—");
-        tvTemp.setText(temp > 0f ? String.format(Locale.CHINA, "%.1f °C", temp) : "读取中");
+        setTextIfChanged(tvThreads, status.running ? status.threadCount + " 个" : "—");
+        setTextIfChanged(tvTemp, temp > 0f ? String.format(Locale.CHINA, "%.1f °C", temp) : "读取中");
 
         if (status.running) {
             if (status.startedAt != lastStartedAt) {
@@ -1814,15 +1820,24 @@ public class MainActivity extends AppCompatActivity {
                 sparkTemp.push(temp);
             }
             if (runStartTemp > 0f && temp > 0f) {
-                tvSparkCaption.setText(String.format(Locale.CHINA, "过去 60 秒 · 较开始 %+.1f°C", temp - runStartTemp));
+                setTextIfChanged(tvSparkCaption,
+                        String.format(Locale.CHINA, "过去 60 秒 · 较开始 %+.1f°C", temp - runStartTemp));
             }
         } else {
             lastStartedAt = 0L;
             runStartTemp = -1f;
         }
 
-        tvThermal.setText(thermalName(status.running ? status.thermalStatus : idleSample.thermalStatus));
-        tvElapsed.setText(status.running ? formatDuration(elapsed) : "—");
+        setTextIfChanged(tvThermal, thermalName(status.running ? status.thermalStatus : idleSample.thermalStatus));
+        setTextIfChanged(tvElapsed, status.running ? formatDuration(elapsed) : "—");
+    }
+
+    /** 文本没变就不碰 TextView，避免每 500ms 触发一次无效的布局/重绘。 */
+    private static void setTextIfChanged(TextView view, CharSequence text) {
+        if (view == null) return;
+        CharSequence current = view.getText();
+        if (current != null && android.text.TextUtils.equals(current, text)) return;
+        view.setText(text);
     }
 
     /** 用进程累计 CPU 时间算真实占用，避免「设定 70% 实际几乎没跑」这种假象。 */
@@ -1832,8 +1847,8 @@ public class MainActivity extends AppCompatActivity {
         if (prevCpuMs >= 0 && now > prevCpuAt) {
             long deltaCpu = Math.max(0L, cpuMs - prevCpuMs);
             long deltaWall = Math.max(1L, now - prevCpuAt);
-            int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
-            measuredPct = deltaCpu * 100f / deltaWall / cores;
+            if (coreCount <= 0) coreCount = Math.max(1, Runtime.getRuntime().availableProcessors());
+            measuredPct = deltaCpu * 100f / deltaWall / coreCount;
         }
         prevCpuMs = cpuMs;
         prevCpuAt = now;

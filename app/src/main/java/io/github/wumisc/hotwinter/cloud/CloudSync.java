@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -101,6 +102,8 @@ public final class CloudSync {
                 thread.setDaemon(true);
                 return thread;
             });
+    private final Object heartbeatLock = new Object();
+    private ScheduledFuture<?> heartbeatFuture;
 
     private volatile WebSocket socket;
     private volatile boolean wantConnection;
@@ -109,16 +112,15 @@ public final class CloudSync {
     private volatile int generation;
     private final Partner partner = new Partner();
     private final AtomicInteger reconnectAttempt = new AtomicInteger();
-    private long lastStatusCheckAt;
-    private long lastBatteryCareAt;
-    private String lastStatusPayload = "";
+    private volatile long lastStatusCheckAt;
+    private volatile long lastBatteryCareAt;
+    private volatile String lastStatusPayload = "";
     private ConnectivityManager.NetworkCallback networkCallback;
 
     private CloudSync(Context context) {
         this.app = context.getApplicationContext();
         this.prefs = CloudPrefs.get(context);
-        heartbeat.scheduleAtFixedRate(this::heartbeatTick, HEARTBEAT_MS, HEARTBEAT_MS,
-                TimeUnit.MILLISECONDS);
+        // 心跳只在真正需要云端连接（start 之后）才调度，没开云端时连定时线程都不创建。
         ConnectivityManager manager = (ConnectivityManager)
                 app.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (manager != null) {
@@ -176,11 +178,13 @@ public final class CloudSync {
     public void start() {
         wantConnection = true;
         reconnectAttempt.set(0);
+        ensureHeartbeat();
         openSocket();
     }
 
     public void stop() {
         wantConnection = false;
+        cancelHeartbeat();
         reconnectAttempt.set(0);
         lastStatusPayload = "";
         generation++;
@@ -297,6 +301,25 @@ public final class CloudSync {
         main.postDelayed(() -> {
             if (wantConnection && gen == generation && socket == null) openSocket();
         }, delay);
+    }
+
+    private void ensureHeartbeat() {
+        synchronized (heartbeatLock) {
+            if (heartbeatFuture != null && !heartbeatFuture.isCancelled() && !heartbeatFuture.isDone()) {
+                return;
+            }
+            heartbeatFuture = heartbeat.scheduleAtFixedRate(this::heartbeatTick, HEARTBEAT_MS,
+                    HEARTBEAT_MS, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void cancelHeartbeat() {
+        synchronized (heartbeatLock) {
+            if (heartbeatFuture != null) {
+                heartbeatFuture.cancel(false);
+                heartbeatFuture = null;
+            }
+        }
     }
 
     private void heartbeatTick() {
@@ -494,9 +517,11 @@ public final class CloudSync {
             lastStatusPayload = "";
             if (response != null && response.code() == 401) {
                 wantConnection = false;
+                cancelHeartbeat();
                 lastError = "登录已过期，请重新登录";
             } else if (response != null && response.code() == 409) {
                 wantConnection = false;
+                cancelHeartbeat();
                 lastError = "还没有绑定伴侣";
             } else {
                 lastError = shortError(error);

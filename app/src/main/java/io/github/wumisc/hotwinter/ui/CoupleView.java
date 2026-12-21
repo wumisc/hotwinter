@@ -25,11 +25,27 @@ public final class CoupleView extends View {
     private static final float DESIGN_W = 240f;
     private static final float DESIGN_H = 170f;
     private static final float BASELINE = 96f;
+    /** 发热时 20fps、待机时 10fps：慢速呼吸动画不需要 30fps，少一半以上的重绘。 */
+    private static final long FRAME_WARM_MS = 50L;
+    private static final long FRAME_IDLE_MS = 100L;
+
+    private static final int GIRL_SWEATER = 0xFFF27A5A;
+    private static final int GIRL_SWEATER_DARK = 0xFFC85B3F;
+    private static final int BOY_SWEATER = 0xFF5E8FD2;
+    private static final int BOY_SWEATER_DARK = 0xFF41689E;
+    private static final int SKIN = 0xFFFFD8BE;
+    private static final int SKIN_SHADE = 0xFFEFBE9E;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final RectF rect = new RectF();
     private final RectF rect2 = new RectF();
+
+    // 渐变对象只跟配色有关，缓存下来避免每帧 new 出好几个 Shader（30fps 时每秒 120 个）。
+    private final Shader girlSweater;
+    private final Shader boySweater;
+    private final Shader headShader;
+    private final Shader shadowShader;
 
     private float warm;
     private float time;
@@ -37,11 +53,20 @@ public final class CoupleView extends View {
 
     public CoupleView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        setLayerType(LAYER_TYPE_SOFTWARE, null);
+        girlSweater = new LinearGradient(-26f, -46f, 26f, 6f,
+                lighten(GIRL_SWEATER, 0.12f), GIRL_SWEATER_DARK, Shader.TileMode.CLAMP);
+        boySweater = new LinearGradient(-26f, -46f, 26f, 6f,
+                lighten(BOY_SWEATER, 0.12f), BOY_SWEATER_DARK, Shader.TileMode.CLAMP);
+        headShader = new RadialGradient(-6f, -82f, 30f,
+                lighten(SKIN, 0.10f), SKIN_SHADE, Shader.TileMode.CLAMP);
+        shadowShader = new RadialGradient(120f, BASELINE + 32f, 66f,
+                0x33000000, 0x00000000, Shader.TileMode.CLAMP);
     }
 
     public void setWarm(boolean isWarm, float intensity) {
-        warm = isWarm ? Math.max(0.3f, Math.min(1f, intensity)) : 0f;
+        float next = isWarm ? Math.max(0.3f, Math.min(1f, intensity)) : 0f;
+        if (Math.abs(next - warm) < 0.01f) return;
+        warm = next;
         invalidate();
     }
 
@@ -70,17 +95,26 @@ public final class CoupleView extends View {
 
         canvas.restore();
 
-        if (isAttachedToWindow() && getVisibility() == VISIBLE) {
-            postInvalidateDelayed(33L);
+        if (isAttachedToWindow() && getVisibility() == VISIBLE
+                && getWindowVisibility() == VISIBLE) {
+            postInvalidateDelayed(warm > 0.01f ? FRAME_WARM_MS : FRAME_IDLE_MS);
         }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        lastFrame = 0L;
+        if (visibility == VISIBLE && getVisibility() == VISIBLE) invalidate();
     }
 
     private void drawShadow(Canvas canvas) {
         float breathe = 1f + (float) Math.sin(time * 1.2f) * 0.04f;
         rect.set(52f, BASELINE + 24f, 188f, BASELINE + 40f);
-        paint.setShader(new RadialGradient(120f, BASELINE + 32f, 66f * breathe,
-                0x33000000, 0x00000000, Shader.TileMode.CLAMP));
+        paint.setShader(shadowShader);
+        paint.setAlpha(Math.min(255, Math.round(255f * breathe)));
         canvas.drawOval(rect, paint);
+        paint.setAlpha(255);
         paint.setShader(null);
     }
 
@@ -89,12 +123,12 @@ public final class CoupleView extends View {
         float breathe = (float) Math.sin(time * 1.3f + (isGirl ? 0f : 1.6f)) * 1.2f;
         float lean = isGirl ? warm * 6f : -warm * 6f;
 
-        int sweater = isGirl ? 0xFFF27A5A : 0xFF5E8FD2;
-        int sweaterDark = isGirl ? 0xFFC85B3F : 0xFF41689E;
+        int sweater = isGirl ? GIRL_SWEATER : BOY_SWEATER;
+        int sweaterDark = isGirl ? GIRL_SWEATER_DARK : BOY_SWEATER_DARK;
         int pants = 0xFF3A4052;
         int shoe = 0xFF241D1B;
-        int skin = 0xFFFFD8BE;
-        int skinShade = 0xFFEFBE9E;
+        int skin = SKIN;
+        int skinShade = SKIN_SHADE;
         int hair = isGirl ? 0xFF452921 : 0xFF241A15;
 
         canvas.save();
@@ -120,8 +154,7 @@ public final class CoupleView extends View {
         path.quadTo(12f, -46f, 0f, -46f);
         path.quadTo(-12f, -46f, -25f, -36f);
         path.close();
-        paint.setShader(new LinearGradient(-26f, -46f, 26f, 6f,
-                lighten(sweater, 0.12f), sweaterDark, Shader.TileMode.CLAMP));
+        paint.setShader(isGirl ? girlSweater : boySweater);
         canvas.drawPath(path, paint);
         paint.setShader(null);
 
@@ -163,8 +196,7 @@ public final class CoupleView extends View {
             canvas.drawPath(path, paint);
         }
 
-        paint.setShader(new RadialGradient(-6f, headY - 8f, 30f,
-                lighten(skin, 0.10f), skinShade, Shader.TileMode.CLAMP));
+        paint.setShader(headShader);
         canvas.drawCircle(0f, headY, 23f, paint);
         paint.setShader(null);
         drawCircle(canvas, -21f, headY + 2f, 4.5f, skin);

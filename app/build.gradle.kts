@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.wumisc.hotwinter"
         minSdk = 26
         targetSdk = 37
-        versionCode = 29
-        versionName = "1.7.4-cloud"
+        versionCode = 30
+        versionName = "1.7.5-cloud"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("String", "CLOUD_BASE_URL", "\"https://hotwinter-cloud.pages.dev\"")
     }

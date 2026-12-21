@@ -34,6 +34,7 @@ public final class SceneryView extends FrameLayout {
         snow = new SnowSceneView(context);
         volcano = new VolcanoSceneView(context);
         volcano.setAlpha(0f);
+        volcano.setVisibility(INVISIBLE);
         addView(snow, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         addView(volcano, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
@@ -52,14 +53,18 @@ public final class SceneryView extends FrameLayout {
     }
 
     public void setGlow(float value) {
-        volcano.setIntensity(value);
-        snow.setWind(value);
+        // 只更新当前可见的那一层：待机时火山完全透明，发热时雪山完全透明，
+        // 没必要让隐藏层跟着每 500ms 重绘一次全屏。
+        if (progress > 0.001f) volcano.setIntensity(value);
+        if (progress < 0.999f) snow.setWind(value);
     }
 
     private void apply(float value) {
         progress = Math.max(0f, Math.min(1f, value));
         snow.setAlpha(1f - progress);
         volcano.setAlpha(progress);
+        snow.setVisibility(progress < 0.999f ? VISIBLE : INVISIBLE);
+        volcano.setVisibility(progress > 0.001f ? VISIBLE : INVISIBLE);
         invalidate();
     }
 

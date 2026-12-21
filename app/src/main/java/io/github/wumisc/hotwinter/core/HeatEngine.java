@@ -129,7 +129,8 @@ public final class HeatEngine {
                 if (restNs > 0) {
                     if (restNs >= 1_000_000L) {
                         try {
-                            Thread.sleep(restNs / 1_000_000L);
+                            // 带上纳秒余数，避免每片 24ms 都向下截断导致实际占空比偏高。
+                            Thread.sleep(restNs / 1_000_000L, (int) (restNs % 1_000_000L));
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }

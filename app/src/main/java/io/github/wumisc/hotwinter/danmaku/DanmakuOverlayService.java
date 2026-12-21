@@ -144,6 +144,9 @@ public class DanmakuOverlayService extends Service {
                 getString(R.string.dm_notif_channel), NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         channel.enableVibration(false);
+        channel.enableLights(false);
+        channel.setSound(null, null);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         manager.createNotificationChannel(channel);
     }
 
@@ -161,6 +164,9 @@ public class DanmakuOverlayService extends Service {
                 .setContentIntent(openPending)
                 .setOngoing(true)
                 .setSilent(true)
+                .setLocalOnly(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .addAction(0, getString(R.string.dm_stop), stopPending)

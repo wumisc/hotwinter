@@ -42,6 +42,11 @@ public final class UdpMesh {
     private static volatile String localIp = "";
     /** 自己发出的包也会被本机收到，按消息 id 短期去重，避免同一条弹幕显示多遍。 */
     private static final Map<String, Long> RECENT = new ConcurrentHashMap<>();
+    /** 网卡枚举 + DHCP 查询比较重，广播目标缓存 30 秒，期间连发弹幕不再反复扫描网卡。 */
+    private static final long TARGETS_TTL_MS = 30_000L;
+    private static final Object TARGETS_LOCK = new Object();
+    private static List<InetAddress> targetsCache;
+    private static long targetsCacheAt;
 
     private UdpMesh() {
     }
@@ -63,6 +68,7 @@ public final class UdpMesh {
             return;
         }
         if (thread != null && thread.isAlive() && port == newPort) {
+            if (!peerIp.equals(newPeerIp)) invalidateTargets();
             room = newRoom;
             peerIp = newPeerIp;
             return;
@@ -71,6 +77,7 @@ public final class UdpMesh {
         port = newPort;
         room = newRoom;
         peerIp = newPeerIp;
+        invalidateTargets();
         appContext = context.getApplicationContext();
         acquireMulticastLock(appContext);
 
@@ -132,6 +139,14 @@ public final class UdpMesh {
             thread = null;
         }
         localIp = "";
+        invalidateTargets();
+    }
+
+    private static void invalidateTargets() {
+        synchronized (TARGETS_LOCK) {
+            targetsCache = null;
+            targetsCacheAt = 0L;
+        }
     }
 
     private static void closeQuietly() {
@@ -176,6 +191,19 @@ public final class UdpMesh {
     }
 
     private static List<InetAddress> targets() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        synchronized (TARGETS_LOCK) {
+            if (targetsCache != null && now - targetsCacheAt < TARGETS_TTL_MS && now >= targetsCacheAt) {
+                return targetsCache;
+            }
+            List<InetAddress> fresh = Collections.unmodifiableList(computeTargets());
+            targetsCache = fresh;
+            targetsCacheAt = now;
+            return fresh;
+        }
+    }
+
+    private static List<InetAddress> computeTargets() {
         Set<InetAddress> targets = new LinkedHashSet<>();
         try {
             targets.add(InetAddress.getByName("255.255.255.255"));

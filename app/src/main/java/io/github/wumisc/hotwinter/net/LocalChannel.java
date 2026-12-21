@@ -190,9 +190,11 @@ public final class LocalChannel {
         }
     }
 
+    private static final java.security.SecureRandom CODE_RNG = new java.security.SecureRandom();
+
     public static String randomCode() {
-        int value = 1000 + new java.security.SecureRandom().nextInt(9000);
-        return String.valueOf(value);
+        // SecureRandom 初始化会读 /dev/urandom，复用同一个实例即可，不必每次建房都新建。
+        return String.valueOf(1000 + CODE_RNG.nextInt(9000));
     }
 
     public void setListener(Listener value) {

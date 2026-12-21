@@ -42,6 +42,7 @@ public final class SnowSceneView extends View {
     private final float[] flakeA = new float[FLAKES];
 
     private Bitmap mountain;
+    private volatile boolean loading;
     private float wind = 0.4f;
 
     public SnowSceneView(Context context) {
@@ -70,7 +71,6 @@ public final class SnowSceneView extends View {
             flakeY[i] = 0.58f + random.nextFloat() * 0.36f;
             flakeA[i] = 0.22f + random.nextFloat() * 0.5f;
         }
-        mountain = decodeMountain();
     }
 
     public void setWind(float value) {
@@ -78,12 +78,6 @@ public final class SnowSceneView extends View {
         if (Math.abs(next - wind) < 0.02f) return;
         wind = next;
         invalidate();
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (mountain == null) mountain = decodeMountain();
     }
 
     @Override
@@ -95,12 +89,44 @@ public final class SnowSceneView extends View {
         super.onDetachedFromWindow();
     }
 
+    /**
+     * 实景照片放到后台线程首次绘制时再解码：启动时不再在主线程解码两张 1200x800 大图，
+     * 火山图在真正切到加热前（视图 INVISIBLE）也不会被解码，省启动时间和待机内存。
+     */
+    private void ensureMountainAsync() {
+        if (mountain != null || loading) return;
+        loading = true;
+        final android.content.res.Resources res = getResources();
+        Thread loader = new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            Bitmap decoded = null;
+            try {
+                decoded = BitmapFactory.decodeResource(res, R.drawable.scene_snow);
+            } catch (Throwable ignored) {
+                // 解码失败就只画氛围层
+            }
+            final Bitmap result = decoded;
+            post(() -> {
+                loading = false;
+                if (!isAttachedToWindow()) {
+                    if (result != null) result.recycle();
+                    return;
+                }
+                mountain = result;
+                invalidate();
+            });
+        }, "hotwinter-scene-decode");
+        loader.setDaemon(true);
+        loader.start();
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
+        ensureMountainAsync();
         drawSky(canvas, w, h);
         drawMoon(canvas, w, h);
         drawStars(canvas, w, h);
@@ -108,10 +134,6 @@ public final class SnowSceneView extends View {
         drawMountain(canvas, w, h);
         drawFrost(canvas, w, h);
         drawSnow(canvas, w, h);
-    }
-
-    private Bitmap decodeMountain() {
-        return BitmapFactory.decodeResource(getResources(), R.drawable.scene_snow);
     }
 
     private void drawSky(Canvas canvas, int w, int h) {

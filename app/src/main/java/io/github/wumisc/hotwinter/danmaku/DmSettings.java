@@ -6,11 +6,19 @@ import android.content.Context;
 public final class DmSettings {
 
     private static final String PREFS = "hotwinter_danmaku";
+    /** 任意一项设置被修改后递增，供绘制热点（弹幕画布）判断是否需要重新读取偏好。 */
+    private static final java.util.concurrent.atomic.AtomicLong VERSION =
+            new java.util.concurrent.atomic.AtomicLong();
 
     private final android.content.SharedPreferences prefs;
 
     public DmSettings(Context context) {
         prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** 全局设置版本号：只在 setter 写入后变化。 */
+    public static long version() {
+        return VERSION.get();
     }
 
     public boolean overlayEnabled() {
@@ -19,6 +27,7 @@ public final class DmSettings {
 
     public void setOverlayEnabled(boolean value) {
         prefs.edit().putBoolean("overlay", value).apply();
+        VERSION.incrementAndGet();
     }
 
     public boolean cloudChannel() {
@@ -27,6 +36,7 @@ public final class DmSettings {
 
     public void setCloudChannel(boolean value) {
         prefs.edit().putBoolean("channel_cloud", value).apply();
+        VERSION.incrementAndGet();
     }
 
     public boolean udpChannel() {
@@ -35,6 +45,7 @@ public final class DmSettings {
 
     public void setUdpChannel(boolean value) {
         prefs.edit().putBoolean("channel_udp", value).apply();
+        VERSION.incrementAndGet();
     }
 
     public boolean btChannel() {
@@ -43,6 +54,7 @@ public final class DmSettings {
 
     public void setBtChannel(boolean value) {
         prefs.edit().putBoolean("channel_bt", value).apply();
+        VERSION.incrementAndGet();
     }
 
     public boolean udpEnabled() {
@@ -51,6 +63,7 @@ public final class DmSettings {
 
     public void setUdpEnabled(boolean value) {
         prefs.edit().putBoolean("udp", value).apply();
+        VERSION.incrementAndGet();
     }
 
     public int port() {
@@ -60,6 +73,7 @@ public final class DmSettings {
 
     public void setPort(int value) {
         prefs.edit().putInt("port", value < 1024 || value > 65535 ? 47821 : value).apply();
+        VERSION.incrementAndGet();
     }
 
     public String room() {
@@ -69,6 +83,7 @@ public final class DmSettings {
 
     public void setRoom(String value) {
         prefs.edit().putString("room", value == null ? "love" : value.trim()).apply();
+        VERSION.incrementAndGet();
     }
 
     public String peerIp() {
@@ -78,6 +93,7 @@ public final class DmSettings {
 
     public void setPeerIp(String value) {
         prefs.edit().putString("peer_ip", value == null ? "" : value.trim()).apply();
+        VERSION.incrementAndGet();
     }
 
     public String nick() {
@@ -87,6 +103,7 @@ public final class DmSettings {
 
     public void setNick(String value) {
         prefs.edit().putString("nick", value == null ? "匿名弹友" : value.trim()).apply();
+        VERSION.incrementAndGet();
     }
 
     public int fontSizeSp() {
@@ -95,6 +112,7 @@ public final class DmSettings {
 
     public void setFontSizeSp(int value) {
         prefs.edit().putInt("font_size", clamp(value, 10, 30)).apply();
+        VERSION.incrementAndGet();
     }
 
     public float speed() {
@@ -105,6 +123,7 @@ public final class DmSettings {
 
     public void setSpeed(float value) {
         prefs.edit().putFloat("speed", Math.max(0.4f, Math.min(2.0f, value))).apply();
+        VERSION.incrementAndGet();
     }
 
     public float alpha() {
@@ -115,6 +134,7 @@ public final class DmSettings {
 
     public void setAlpha(float value) {
         prefs.edit().putFloat("alpha", Math.max(0.35f, Math.min(1f, value))).apply();
+        VERSION.incrementAndGet();
     }
 
     public int lanes() {
@@ -123,6 +143,7 @@ public final class DmSettings {
 
     public void setLanes(int value) {
         prefs.edit().putInt("lanes", clamp(value, 2, 12)).apply();
+        VERSION.incrementAndGet();
     }
 
     public boolean showNick() {
@@ -131,6 +152,7 @@ public final class DmSettings {
 
     public void setShowNick(boolean value) {
         prefs.edit().putBoolean("show_nick", value).apply();
+        VERSION.incrementAndGet();
     }
 
     private static int clamp(int value, int min, int max) {

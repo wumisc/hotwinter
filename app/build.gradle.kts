@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.wumisc.hotwinter"
         minSdk = 26
         targetSdk = 37
-        versionCode = 30
-        versionName = "1.7.5-cloud"
+        versionCode = 31
+        versionName = "1.7.6-cloud"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("String", "CLOUD_BASE_URL", "\"https://hotwinter-cloud.pages.dev\"")
     }
@@ -37,8 +37,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // 1.7.6：启用 R8 代码压缩/混淆 + 资源裁剪，把 Compose 导航栏带进来的体积压回去
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

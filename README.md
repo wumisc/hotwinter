@@ -1,6 +1,6 @@
 # 情侣加热
 
-> 「爱你的老婆冬天就要用暖宝宝」×「弹幕人生」融合版，当前 **1.7.5 深度优化版**（versionCode 30）。
+> 「爱你的老婆冬天就要用暖宝宝」×「弹幕人生」融合版，当前 **1.7.6 体积精简版**（versionCode 31）。
 > 包名仍是 `io.github.wumisc.hotwinter`，**直接覆盖升级**，不用卸载；应用名与磁贴名都改成了「情侣加热」。
 
 一个靠 CPU 恒温发热给手取暖、同时能和对象互发弹幕的 Android 小工具。
@@ -9,6 +9,14 @@
 - minSdk 26 / targetSdk 37 / compileSdk 37；主界面 Java + AppCompat，Android 13+ 的底部导航用 Compose 液态玻璃
 - 深色模式：`Theme.AppCompat.DayNight.NoActionBar` + `values-night/colors.xml`，跟随系统
 - 许可：AGPL-3.0
+
+## 1.7.6 体积精简
+
+- Release 构建开启 **R8 代码压缩/混淆 + 资源裁剪**（此前 `isMinifyEnabled = false`，Compose 运行库、未用代码和资源全量打进包）。
+- APK 从 1.7.5 的 **10.59 MB 降到 2.37 MB（-77.6%）**，比引入液态玻璃导航前的 1.7.2（4.54 MB）还小约一半；DEX 从 24.6 MB（未压缩）压到 2.2 MB。
+- 保留规则补齐 XML 布局反射创建的自定义 View（SceneryView / HeroTempView / SparkView / CoupleView 等构造器）与磁贴服务；`LiquidGlassNavView` 与液态玻璃库经 R8 重命名后调用链保留，编译期无缺失类。
+- 捐赠二维码、启动图标等 12 张 PNG 无损转 WebP（逐像素比对一致，二维码仍可原样扫描），资源再省约 310 KB。
+- JVM 测试 70 个全过；`assembleRelease`、`apksigner` 校验、GitHub CI 通过。
 
 ## 1.7.5 深度优化
 

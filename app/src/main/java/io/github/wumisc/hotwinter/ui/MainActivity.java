@@ -370,6 +370,7 @@ public class MainActivity extends AppCompatActivity {
             Logbook.log("app", "弹幕运行时初始化失败：" + error);
         }
         updateDmStatus();
+        if (cloudPanel != null) cloudPanel.refreshDailyTip();
         } catch (Throwable error) {
             showFatal(error);
         }
@@ -651,6 +652,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (index == 3 && cloudPanel == null) {
             cloudPanel = new CloudPanel(this, pageMine, true);
+        }
+        if (index == 3 && cloudPanel != null) {
+            cloudPanel.refreshDailyTip();
         }
         currentTab = index;
         pageHome.setVisibility(index == 0 ? View.VISIBLE : View.GONE);

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.TextView;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -14,8 +15,10 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import io.github.wumisc.hotwinter.R;
+import io.github.wumisc.hotwinter.couple.DailyTip;
 
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
@@ -35,6 +38,8 @@ public class CloudLayoutTest {
         assertNotNull(root.findViewById(R.id.rowAccount));
         assertNotNull(root.findViewById(R.id.rowAbout));
         assertNotNull(root.findViewById(R.id.tvTogetherDays));
+        assertNotNull(root.findViewById(R.id.boxDailyTip));
+        assertNotNull(root.findViewById(R.id.tvDailyTip));
         assertNotNull(root.findViewById(R.id.tvInteractHint));
         assertNotNull(root.findViewById(R.id.tvNudgeGroup));
         assertNotNull(root.findViewById(R.id.tvAffectionGroup));
@@ -53,6 +58,12 @@ public class CloudLayoutTest {
                 assertNotNull(activity.findViewById(R.id.chipCloudLogin));
                 assertNotNull(activity.findViewById(R.id.tvProfileName));
                 assertNotNull(activity.findViewById(R.id.tvAccountMenuHint));
+                TextView tipView = activity.findViewById(R.id.tvDailyTip);
+                assertNotNull(tipView);
+                String shown = tipView.getText().toString();
+                assertTrue("提示应是今天的或跨天前的最后一条：" + shown,
+                        shown.equals(DailyTip.today())
+                                || shown.equals(DailyTip.forEpochDay(DailyTip.todayEpochDay() - 1)));
             });
         }
     }

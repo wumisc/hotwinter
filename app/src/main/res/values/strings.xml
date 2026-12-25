@@ -264,6 +264,7 @@ AGPL-3.0 社区 —— 开源许可与分享精神
     <string name="cloud_share_off">未共享</string>
     <string name="cloud_share_on">云端同步已开启，通知栏会常驻</string>
     <string name="cloud_connected_not_shared">云端已连接，但状态共享是关闭的</string>
+    <string name="cloud_daily_tip_title">今日温馨提示</string>
     <string name="cloud_remind_section">想 TA 就戳一下</string>
     <string name="cloud_interact_hint">不用打字，选一句发过去</string>
     <string name="cloud_nudge_group">日常关心</string>

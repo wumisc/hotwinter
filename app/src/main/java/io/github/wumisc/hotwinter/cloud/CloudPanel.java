@@ -29,6 +29,7 @@ import java.util.concurrent.Executors;
 
 import io.github.wumisc.hotwinter.BuildConfig;
 import io.github.wumisc.hotwinter.R;
+import io.github.wumisc.hotwinter.couple.DailyTip;
 
 /**
  * 云端账号、配对和状态的界面控制器。
@@ -76,6 +77,7 @@ public final class CloudPanel implements CloudSync.Listener {
     private TextView tvPartnerHeating;
     private TextView tvPartnerAt;
     private TextView tvCloudShareState;
+    private TextView tvDailyTip;
     private TextView tvCloudFeed;
     private TextView chipCreateCode;
     private TextView chipJoin;
@@ -94,6 +96,7 @@ public final class CloudPanel implements CloudSync.Listener {
     private long lastAffectionAt;
     private String pairCode;
     private boolean rendering;
+    private long dailyTipDay = Long.MIN_VALUE;
     private String feed = "";
 
     public CloudPanel(AppCompatActivity host, View root, boolean firstLevel) {
@@ -158,6 +161,7 @@ public final class CloudPanel implements CloudSync.Listener {
         tvPartnerHeating = root.findViewById(R.id.tvPartnerHeating);
         tvPartnerAt = root.findViewById(R.id.tvPartnerAt);
         tvCloudShareState = root.findViewById(R.id.tvCloudShareState);
+        tvDailyTip = root.findViewById(R.id.tvDailyTip);
         tvCloudFeed = root.findViewById(R.id.tvCloudFeed);
         chipCreateCode = root.findViewById(R.id.chipCloudCreateCode);
         chipJoin = root.findViewById(R.id.chipCloudJoin);
@@ -231,6 +235,16 @@ public final class CloudPanel implements CloudSync.Listener {
         renderPair();
         renderSnapshot();
         renderShare();
+        refreshDailyTip();
+    }
+
+    /** 刷新每日温馨提示：按本地日期每天换一条，跨天或重新进入「我的」页时更新。 */
+    public void refreshDailyTip() {
+        if (tvDailyTip == null) return;
+        long day = DailyTip.todayEpochDay();
+        if (day == dailyTipDay) return;
+        dailyTipDay = day;
+        tvDailyTip.setText(DailyTip.forEpochDay(day));
     }
 
     private void renderAccount() {

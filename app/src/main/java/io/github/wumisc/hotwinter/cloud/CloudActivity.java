@@ -24,6 +24,12 @@ public class CloudActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (panel != null) panel.refreshDailyTip();
+    }
+
+    @Override
     protected void onDestroy() {
         if (panel != null) panel.destroy();
         super.onDestroy();
